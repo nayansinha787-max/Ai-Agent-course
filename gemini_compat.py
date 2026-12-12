@@ -25,6 +25,7 @@ from openai.types.responses import ResponseFunctionToolCall
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_AQ_MODEL = "gemini-3.5-flash-lite"
 
 _EMPTY_ENV_PLACEHOLDERS = (
     "OPENAI_API_KEY",
@@ -58,7 +59,7 @@ def load_project_env() -> None:
 def _normalize_base_url(base_url: str, api_key: str) -> str:
     """Resolve and normalize the OpenAI/Gemini base URL."""
     normalized = base_url.strip()
-    if not normalized and api_key.startswith("AIza"):
+    if not normalized and api_key.startswith(("AIza", "AQ.")):
         return GEMINI_OPENAI_BASE_URL
 
     if normalized and "generativelanguage.googleapis.com" in normalized:
@@ -274,7 +275,11 @@ def build_run_config() -> RunConfig:
         enable_gemini_thought_signatures()
         set_tracing_disabled(True)
         if not model_name:
-            model_name = DEFAULT_GEMINI_MODEL
+            model_name = (
+                DEFAULT_GEMINI_AQ_MODEL
+                if api_key.startswith("AQ.")
+                else DEFAULT_GEMINI_MODEL
+            )
             os.environ["OPENAI_DEFAULT_MODEL"] = model_name
 
         client = AsyncOpenAI(api_key=api_key, base_url=base_url)
@@ -313,6 +318,7 @@ def _redact_secrets(text: str) -> str:
     if not text:
         return ""
     text = re.sub(r"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_KEY]", text)
+    text = re.sub(r"AQ\.[0-9A-Za-z\-_.]{20,}", "[REDACTED_KEY]", text)
     text = re.sub(r"sk-[0-9A-Za-z\-_]{16,}", "[REDACTED_KEY]", text)
     text = re.sub(r"(?i)(Bearer\s+)[0-9A-Za-z\-_.=]+", r"\1[REDACTED]", text)
     text = re.sub(
