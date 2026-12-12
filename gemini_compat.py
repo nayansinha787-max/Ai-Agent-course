@@ -28,6 +28,9 @@ DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_GEMINI_AQ_MODEL = "gemini-3.5-flash-lite"
 
 _EMPTY_ENV_PLACEHOLDERS = (
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GEMINI_MODEL",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
     "OPENAI_DEFAULT_MODEL",
@@ -55,11 +58,33 @@ def load_project_env() -> None:
         if value is not None and value.strip() == "":
             os.environ.pop(key, None)
 
+    gemini_key = (
+        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    ).strip()
+    if gemini_key and not (os.environ.get("OPENAI_API_KEY") or "").strip():
+        os.environ["OPENAI_API_KEY"] = gemini_key
+    if gemini_key and not (os.environ.get("OPENAI_BASE_URL") or "").strip():
+        os.environ["OPENAI_BASE_URL"] = GEMINI_OPENAI_BASE_URL
 
-def _normalize_base_url(base_url: str, api_key: str) -> str:
+    gemini_model = (os.environ.get("GEMINI_MODEL") or "").strip()
+    if gemini_model and not (os.environ.get("OPENAI_DEFAULT_MODEL") or "").strip():
+        os.environ["OPENAI_DEFAULT_MODEL"] = gemini_model
+
+
+def has_llm_api_key() -> bool:
+    """Return True if a Gemini or OpenAI API key is configured."""
+    return any(
+        (os.environ.get(k) or "").strip()
+        for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY")
+    )
+
+
+def _normalize_base_url(
+    base_url: str, api_key: str, *, is_gemini_env: bool = False
+) -> str:
     """Resolve and normalize the OpenAI/Gemini base URL."""
     normalized = base_url.strip()
-    if not normalized and api_key.startswith(("AIza", "AQ.")):
+    if not normalized and (is_gemini_env or api_key.startswith(("AIza", "AQ."))):
         return GEMINI_OPENAI_BASE_URL
 
     if normalized and "generativelanguage.googleapis.com" in normalized:
@@ -266,10 +291,20 @@ def build_run_config() -> RunConfig:
     """Build a RunConfig configured for OpenAI or Gemini's OpenAI-compatible endpoint."""
     load_project_env()
 
-    api_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    gemini_key = (
+        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    ).strip()
+    openai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    api_key = gemini_key or openai_key
     raw_base_url = (os.environ.get("OPENAI_BASE_URL") or "").strip()
-    base_url = _normalize_base_url(raw_base_url, api_key)
-    model_name = (os.environ.get("OPENAI_DEFAULT_MODEL") or "").strip()
+    base_url = _normalize_base_url(
+        raw_base_url, api_key, is_gemini_env=bool(gemini_key)
+    )
+    model_name = (
+        os.environ.get("GEMINI_MODEL")
+        or os.environ.get("OPENAI_DEFAULT_MODEL")
+        or ""
+    ).strip()
 
     if base_url and api_key:
         enable_gemini_thought_signatures()

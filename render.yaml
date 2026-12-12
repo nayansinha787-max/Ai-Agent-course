@@ -9,11 +9,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.5
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
-      - key: OPENAI_BASE_URL
-        sync: false
-      - key: OPENAI_DEFAULT_MODEL
+      - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: EXA_API_KEY
         sync: false

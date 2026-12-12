@@ -6,7 +6,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from gemini_compat import build_run_config, format_agent_error, load_project_env
+from gemini_compat import (
+    build_run_config,
+    format_agent_error,
+    has_llm_api_key,
+    load_project_env,
+)
 
 load_project_env()
 
@@ -18,9 +23,9 @@ from openai.types.responses import ResponseTextDeltaEvent
 
 @cl.on_message
 async def on_message(message: cl.Message):
-    if not os.environ.get("OPENAI_API_KEY"):
+    if not has_llm_api_key():
         await cl.Message(
-            content="Missing `OPENAI_API_KEY`. Please set it in `.env` or your environment variables."
+            content="Missing Gemini API key. Please set `GEMINI_API_KEY` (or `OPENAI_API_KEY`) in `.env` or your environment variables."
         ).send()
         return
 
