@@ -43,6 +43,18 @@ _EXTRA_CONTENT_CACHE: dict[str, Any] = {}
 _PATCHED = False
 
 
+def _clean_secret(value: str | None) -> str:
+    """Strip quotes, Bearer prefix, whitespace, and trailing labels from an API key."""
+    if not value:
+        return ""
+    cleaned = value.strip().strip("\"'").strip()
+    if cleaned.lower().startswith("bearer "):
+        cleaned = cleaned[7:].strip()
+    if cleaned.startswith(("AIza", "AQ.", "sk-")) and any(ch.isspace() for ch in cleaned):
+        cleaned = cleaned.split()[0]
+    return cleaned
+
+
 def load_project_env() -> None:
     """Load .env files from repo root and CWD, stripping empty placeholder vars."""
     repo_env = Path(__file__).resolve().parent / ".env"
@@ -55,13 +67,17 @@ def load_project_env() -> None:
 
     for key in _EMPTY_ENV_PLACEHOLDERS:
         value = os.environ.get(key)
-        if value is not None and value.strip() == "":
-            os.environ.pop(key, None)
+        if value is not None:
+            cleaned = _clean_secret(value) if key.endswith("_KEY") else value.strip()
+            if cleaned == "":
+                os.environ.pop(key, None)
+            elif cleaned != value:
+                os.environ[key] = cleaned
 
-    gemini_key = (
-        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
-    ).strip()
-    if gemini_key and not (os.environ.get("OPENAI_API_KEY") or "").strip():
+    gemini_key = _clean_secret(
+        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    )
+    if gemini_key:
         os.environ["OPENAI_API_KEY"] = gemini_key
     if gemini_key and not (os.environ.get("OPENAI_BASE_URL") or "").strip():
         os.environ["OPENAI_BASE_URL"] = GEMINI_OPENAI_BASE_URL
@@ -291,10 +307,10 @@ def build_run_config() -> RunConfig:
     """Build a RunConfig configured for OpenAI or Gemini's OpenAI-compatible endpoint."""
     load_project_env()
 
-    gemini_key = (
-        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
-    ).strip()
-    openai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    gemini_key = _clean_secret(
+        os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    )
+    openai_key = _clean_secret(os.environ.get("OPENAI_API_KEY"))
     api_key = gemini_key or openai_key
     raw_base_url = (os.environ.get("OPENAI_BASE_URL") or "").strip()
     base_url = _normalize_base_url(
@@ -446,5 +462,20 @@ def format_agent_error(exc: BaseException) -> str:
         header = f"{header} ({', '.join(parts)})"
 
     if response_text:
+        if "invalid auth key" in response_text.lower() or "valid api key" in response_text.lower():
+            active_src = (
+                "GEMINI_API_KEY"
+                if (os.environ.get("GEMINI_API_KEY") or "").strip()
+                else "GOOGLE_API_KEY"
+                if (os.environ.get("GOOGLE_API_KEY") or "").strip()
+                else "OPENAI_API_KEY"
+            )
+            active_key = _clean_secret(os.environ.get(active_src))
+            prefix = active_key[:3] if len(active_key) >= 3 else "unset"
+            return (
+                f"{header}: {response_text} "
+                f"[hint: check {active_src} (prefix={prefix!r}, len={len(active_key)}) "
+                f"for extra characters, quotes, or a revoked key]"
+            )
         return f"{header}: {response_text}"
     return header
