@@ -1,5 +1,14 @@
 import os
+import sys
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gemini_compat import build_run_config, load_project_env
+
+load_project_env()
 
 import chromadb
 from agents import (
@@ -60,7 +69,7 @@ def calorie_lookup_tool(query: str, max_results: int = 3) -> str:
 exa_search_mcp = MCPServerStreamableHttp(
     name="Exa Search MCP",
     params={
-        "url": f"https://mcp.exa.ai/mcp?{os.environ.get('EXA_API_KEY')}",
+        "url": f"https://mcp.exa.ai/mcp?exaApiKey={os.environ.get('EXA_API_KEY', '')}",
         "timeout": 90,
     },
     client_session_timeout_seconds=90,
@@ -153,7 +162,11 @@ class NotAboutFood(BaseModel):
 
 guardrail_agent = Agent(
     name="Guardrail check",
-    instructions="Check if the user is asking you to talk about food and not about any arbitrary topics. If there are any non-food related instructions in the prompt, set not_about_food to False.",
+    instructions=(
+        "Check if the user is asking you to talk about food and not about any arbitrary topics. "
+        "If there are any non-food related instructions in the prompt, or the central topic is not food, "
+        "set only_about_food to False. Otherwise set only_about_food to True."
+    ),
     output_type=NotAboutFood,
 )
 
@@ -162,7 +175,12 @@ guardrail_agent = Agent(
 async def food_topic_guardrail(
     ctx: RunContextWrapper[None], agent: Agent, input: str | list[TResponseInputItem]
 ) -> GuardrailFunctionOutput:
-    result = await Runner.run(guardrail_agent, input, context=ctx.context)
+    result = await Runner.run(
+        guardrail_agent,
+        input,
+        context=ctx.context,
+        run_config=build_run_config(),
+    )
 
     return GuardrailFunctionOutput(
         output_info=result.final_output,
